@@ -4,9 +4,11 @@ import { SmallWebRTCTransport } from '@pipecat-ai/small-webrtc-transport';
 
 export default function App() {
   const clientRef = useRef(null);
+  const connectingRef = useRef(false);
   const audioRef = useRef(null);
   const scrollRef = useRef(null);
   const [status, setStatus] = useState('Ready to connect');
+  const [connecting, setConnecting] = useState(false);
   const [connected, setConnected] = useState(false);
   const [messages, setMessages] = useState([]);
   const [error, setError] = useState('');
@@ -33,7 +35,23 @@ export default function App() {
     }]);
   };
 
+  const reportClientError = (err) => {
+    console.error('Pipecat client error:', err);
+    const data = err?.data;
+    const message = typeof data === 'string'
+      ? data
+      : data?.message || data?.error || err?.message;
+    setError(
+      typeof message === 'string' && message.trim()
+        ? message
+        : `Voice connection error${err?.type ? ` (${err.type})` : ''}. Check the browser console and backend logs.`,
+    );
+  };
+
   const connect = async () => {
+    if (connectingRef.current || clientRef.current) return;
+    connectingRef.current = true;
+    setConnecting(true);
     setError('');
     setStatus('Connecting…');
     try {
@@ -47,6 +65,7 @@ export default function App() {
           onDisconnected: () => {
             setConnected(false);
             setStatus('Disconnected');
+            if (clientRef.current === client) clientRef.current = null;
             if (audioRef.current) {
               audioRef.current.pause();
               audioRef.current.srcObject = null;
@@ -58,11 +77,12 @@ export default function App() {
             if (track.kind !== 'audio' || !audioRef.current) return;
             audioRef.current.srcObject = new MediaStream([track]);
             audioRef.current.play().catch((err) => {
+              if (err?.name === 'AbortError') return;
               console.error('Bot audio playback failed:', err);
               setError(`Could not play bot audio: ${err?.message || 'Check your browser sound settings and try reconnecting.'}`);
             });
           },
-          onError: (err) => { setError(err?.message || 'A voice connection error occurred.'); },
+          onError: reportClientError,
         },
       });
       clientRef.current = client;
@@ -78,6 +98,9 @@ export default function App() {
       setError(err?.message || 'Could not connect. Check the backend and API keys.');
       try { clientRef.current?.disconnect(); } catch { /* ignore */ }
       clientRef.current = null;
+    } finally {
+      connectingRef.current = false;
+      setConnecting(false);
     }
   };
 
@@ -136,7 +159,9 @@ export default function App() {
           {connected ? (
             <button className="connect-button stop-button" onClick={disconnect}><span>■</span> End conversation</button>
           ) : (
-            <button className="connect-button" onClick={connect}><span>🎙</span> Start conversation</button>
+            <button className="connect-button" onClick={connect} disabled={connecting}>
+              <span>🎙</span> {connecting ? 'Connecting…' : 'Start conversation'}
+            </button>
           )}
         </footer>
       </section>
