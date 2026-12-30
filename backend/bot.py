@@ -1,5 +1,10 @@
 import os
-
+from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
+from pipecat.processors.aggregators.llm_response_universal import (
+    LLMContextAggregatorPair,
+    LLMUserAggregatorParams,
+)
 from dotenv import load_dotenv
 from loguru import logger
 
@@ -15,7 +20,7 @@ from pipecat.services.deepgram.stt import DeepgramSTTService
 from pipecat.services.groq.llm import GroqLLMService
 from pipecat.transports.base_transport import TransportParams
 from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
-
+from pipecat.services.ollama.llm import OLLamaLLMService
 load_dotenv(override=True)
 
 SYSTEM_PROMPT = """You are a friendly real-time voice AI assistant. Speak naturally and concisely,
@@ -35,10 +40,13 @@ async def run_bot(webrtc_connection):
     """Create one Pipecat pipeline for one browser WebRTC session."""
     deepgram = DeepgramSTTService(api_key=require_env("DEEPGRAM_API_KEY"))
 
-    groq = GroqLLMService(
-    api_key=os.getenv("GROQ_API_KEY"),
-    model="openai/gpt-oss-20b",
-)
+#     groq = GroqLLMService(
+#     api_key=os.getenv("GROQ_API_KEY"),
+#     model="openai/gpt-oss-20b",
+# )
+    llm = OLLamaLLMService(
+        settings=OLLamaLLMService.Settings(model="llama3.2:3b"),
+    )
 
     cartesia = CartesiaTTSService(
         api_key=require_env("CARTESIA_API_KEY"),
@@ -59,14 +67,26 @@ async def run_bot(webrtc_connection):
     context = LLMContext(
         messages=[{"role": "system", "content": SYSTEM_PROMPT}]
     )
-    user_aggregator, assistant_aggregator = LLMContextAggregatorPair(context)
+    user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
+    context,
+    user_params=LLMUserAggregatorParams(
+        vad_analyzer=SileroVADAnalyzer(
+    params=VADParams(
+        confidence=0.85,   # keep raised — this fixes the false-trigger sensitivity
+        start_secs=0.2,    # revert to default
+        stop_secs=0.2,     # revert to default — this is the one that broke things
+        min_volume=0.7,    # keep raised
+    )
+)
+    ),
+)
 
     pipeline = Pipeline(
         [
             transport.input(),
             deepgram,
             user_aggregator,
-            groq,
+            llm,
             cartesia,
             transport.output(),
             assistant_aggregator,

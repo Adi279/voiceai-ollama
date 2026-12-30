@@ -2,4 +2,4 @@ fastapi
 uvicorn[standard]
 python-dotenv
 loguru
-pipecat-ai[silero,deepgram,cartesia,groq,webrtc]
+pipecat-ai[silero,deepgram,cartesia,groq,ollama,webrtc]
